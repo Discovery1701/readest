@@ -6,6 +6,7 @@ import { LRUCache } from '@/utils/lru';
 import { genSSML } from '@/utils/ssml';
 import { fetchWithAuth } from '@/utils/fetch';
 import { getAPIBaseUrl, isTauriAppPlatform } from '@/services/environment';
+import { generateSecMsGecV2 } from '@/libs/edgeTtsToken';
 
 // Cloudflare Workers expose a global `WebSocketPair` that is not available in
 // browsers or Node.js. The Node `ws` package (used transitively via
@@ -218,36 +219,14 @@ const EDGE_TTS_VOICES = {
 };
 
 /**
- * Generates the Sec-MS-GEC token value.
- * This function generates a token value based on the current time in Windows file time format
- * adjusted for clock skew, and rounded down to the nearest 5 minutes. The token is then hashed
- * using SHA256 and returned as an uppercased hex digest.
+ * Generates the v2 Sec-MS-GEC token. Microsoft accepts only v2 tokens since
+ * October 2026; the v1 SHA-256 digest is rejected with a 403 on the WebSocket
+ * handshake, which made every Edge probe fail and grayed out the whole engine.
+ * The implementation lives in ./edgeTtsToken (CS64 + a patched SHA-256).
  *
- * @returns The generated Sec-MS-GEC token value.
- * @see https://github.com/rany2/edge-tts/issues/290#issuecomment-2464956570
+ * @see https://github.com/rany2/edge-tts/pull/492
  */
-const WIN_EPOCH_OFFSET = 11644473600; // Windows epoch offset in seconds (1601 to 1970)
-const S_TO_NS = 1000000000; // Seconds to nanoseconds conversion
-const generateSecMsGec = async () => {
-  let ticks = Math.floor(Date.now() / 1000);
-  // Switch to Windows file time epoch (1601-01-01 00:00:00 UTC)
-  ticks += WIN_EPOCH_OFFSET;
-  // Round down to the nearest 5 minutes (300 seconds)
-  ticks -= ticks % 300;
-  // Convert the ticks to 100-nanosecond intervals (Windows file time format)
-  ticks *= S_TO_NS / 100;
-  // Create the string to hash by concatenating the ticks and the trusted client token
-  const strToHash = `${ticks.toFixed(0)}${EDGE_API_TOKEN}`;
-  // Compute the SHA256 hash and return the uppercased hex digest
-  const encoder = new TextEncoder();
-  const data = encoder.encode(strToHash);
-  const hashBuffer = await crypto.subtle.digest('SHA-256', data);
-  const hashArray = Array.from(new Uint8Array(hashBuffer));
-  return hashArray
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('')
-    .toUpperCase();
-};
+const generateSecMsGec = async () => generateSecMsGecV2();
 
 const generateMuid = () => {
   // Generate 16 random bytes (32 hex characters)
@@ -405,7 +384,7 @@ export class EdgeSpeechTTS {
       ConnectionId: connectId,
       TrustedClientToken: EDGE_API_TOKEN,
       'Sec-MS-GEC': await generateSecMsGec(),
-      'Sec-MS-GEC-Version': `1-${CHROMIUM_FULL_VERSION}`,
+      'Sec-MS-GEC-Version': `2-${CHROMIUM_FULL_VERSION}`,
     });
     const url = `${EDGE_SPEECH_URL}?${params.toString()}`;
     const date = new Date().toString();

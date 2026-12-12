@@ -30,6 +30,9 @@ export class EdgeSpeechProvider implements SpeechProvider {
     try {
       // Initialization gates every engine and the player controls. In
       // particular, a native WebSocket can hang before its audio timer starts.
+      // The probe also does a real synthesis round trip, so an unreachable
+      // endpoint must not look like a slow one: 10s covers DNS + TLS + the
+      // first audio frame on a poor mobile link.
       return await Promise.race([
         this.#tts
           .create({
@@ -41,7 +44,7 @@ export class EdgeSpeechProvider implements SpeechProvider {
           })
           .then(() => true),
         new Promise<false>((resolve) => {
-          timeout = setTimeout(() => resolve(false), 5000);
+          timeout = setTimeout(() => resolve(false), 10000);
         }),
       ]);
     } catch {
