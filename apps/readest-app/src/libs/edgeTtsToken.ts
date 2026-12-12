@@ -9,7 +9,6 @@
 //
 // 算法来源：rany2/edge-tts PR #492（v2 token support）。
 
-const MASK32 = 0xffffffffn;
 const u32 = (x: bigint): bigint => BigInt.asUintN(32, x);
 
 const SHA256_INITIAL: readonly bigint[] = [
